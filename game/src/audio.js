@@ -57,11 +57,6 @@ export class GameAudio {
     else if (kind === 'spin' || kind === 'hit') [392, 311.13, 261.63].forEach((f, i) => this.pluck(f, t + i * 0.09, 0.1, 0.4));
     else if (kind === 'lap') [587.33, 880].forEach((f, i) => this.pluck(f, t + i * 0.1, 0.11, 0.55));
     else if (kind === 'finish') [587.33, 739.99, 880, 1174.66].forEach((f, i) => this.pluck(f, t + i * 0.13, 0.12, 0.8));
-    else if (kind === 'launch') [880, 1174.66, 1567.98].forEach((f, i) => this.pluck(f, t + i * 0.05, 0.1, 0.35));
-    else if (kind === 'shield') [523.25, 783.99].forEach((f, i) => this.pluck(f, t + i * 0.08, 0.1, 0.6));
-    else if (kind === 'slick') [659.25, 493.88, 329.63].forEach((f, i) => this.pluck(f, t + i * 0.06, 0.09, 0.4));
-    else if (kind === 'checkpoint') this.pluck(1046.5, t, 0.09, 0.35);
-    else if (kind === 'missed' || kind === 'penalty') [311.13, 233.08].forEach((f, i) => this.pluck(f, t + i * 0.11, 0.12, 0.45));
     else if (kind === 'count') this.pluck(440, t, 0.12, 0.3);
     else if (kind === 'go') this.pluck(880, t, 0.14, 0.6);
   }

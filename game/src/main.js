@@ -1,8 +1,8 @@
 // Lantern Drift — game loop, input, menus, screenshot staging and autotest.
-import { TRACKS, DIFFICULTY, LAPS, TRACK_SAMPLES, RACERS } from './config.js';
+import { TRACKS, DIFFICULTY, LAPS, TRACK_SAMPLES } from './config.js';
 import { buildTrack, pointAt } from './track.js';
-import { createRace, updateRace, useItem, resetKartToTrack, spawnParticles, standings, statMul } from './race.js';
-import { drawScene, drawKartPreview } from './render.js';
+import { createRace, updateRace, useItem, resetKartToTrack, spawnParticles, standings } from './race.js';
+import { drawScene } from './render.js';
 import { GameAudio } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -11,20 +11,16 @@ const menu = document.getElementById('menu');
 const params = new URLSearchParams(location.search);
 const audio = new GameAudio();
 
-let trackKey = TRACKS[params.get('track')] ? params.get('track') : 'market';
-let players = params.get('players') === '2' ? 2 : 1;
-const picks = [0, 1];
-let pickingFor = 0;
+let trackKey = params.get('track') === 'river' ? 'river' : 'market';
 let diffKey = 'spicy';
 let race = null;
-const view = { state: 'menu', time: 0, countdown: 0, banner: '', bannerT: 0, toast: '', toastT: 0, dt: 1 / 60, cams: {}, snapCam: true };
+const view = { state: 'menu', time: 0, countdown: 0, banner: '', bannerT: 0, toast: '', toastT: 0 };
 let finishDelay = 0, lastCount = 99;
 const keys = new Set();
 const shot = params.get('shot');
 
 function newRace(seed = (Date.now() % 100000) + 7) {
-  race = createRace(buildTrack(TRACKS[trackKey]), DIFFICULTY[diffKey], seed, players, picks);
-  view.cams = {}; view.snapCam = true;
+  race = createRace(buildTrack(TRACKS[trackKey]), DIFFICULTY[diffKey], seed);
   view.banner = ''; view.toast = ''; view.bannerT = 0; view.toastT = 0;
   finishDelay = 0; lastCount = 99;
 }
@@ -37,20 +33,16 @@ function startRace() {
   view.countdown = 3.2;
 }
 
-function playerInputs() {
-  const p1 = {
-    throttle: keys.has('KeyW') || (players === 1 && keys.has('ArrowUp')) ? 1
-      : keys.has('KeyS') || (players === 1 && keys.has('ArrowDown')) ? -1 : 0,
-    steer: (keys.has('KeyD') || (players === 1 && keys.has('ArrowRight')) ? 1 : 0)
-      - (keys.has('KeyA') || (players === 1 && keys.has('ArrowLeft')) ? 1 : 0),
-    drift: keys.has('ShiftLeft') || (players === 1 && keys.has('ShiftRight')),
+function playerInput() {
+  const up = keys.has('KeyW') || keys.has('ArrowUp');
+  const down = keys.has('KeyS') || keys.has('ArrowDown');
+  const left = keys.has('KeyA') || keys.has('ArrowLeft');
+  const right = keys.has('KeyD') || keys.has('ArrowRight');
+  return {
+    throttle: up ? 1 : down ? -1 : 0,
+    steer: (right ? 1 : 0) - (left ? 1 : 0),
+    drift: keys.has('ShiftLeft') || keys.has('ShiftRight'),
   };
-  const p2 = {
-    throttle: keys.has('ArrowUp') ? 1 : keys.has('ArrowDown') ? -1 : 0,
-    steer: (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0),
-    drift: keys.has('ShiftRight') || keys.has('Numpad0'),
-  };
-  return [p1, p2];
 }
 
 function showToast(text) { view.toast = text; view.toastT = 2.4; }
@@ -71,7 +63,6 @@ function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   view.time += dt;
-  view.dt = dt;
   if (!shot) {
     view.bannerT = Math.max(0, view.bannerT - dt);
     view.toastT = Math.max(0, view.toastT - dt);
@@ -79,8 +70,6 @@ function frame(now) {
 
   if (shot) { drawScene(ctx, race, view); return; }
 
-  for (const k of race.karts) if (k.isPlayer)
-    k.markerBig = (view.state === 'countdown' || (view.state === 'racing' && race.time < 4)) ? 1 : 0;
   if (view.state === 'countdown') {
     view.countdown -= dt;
     const n = Math.ceil(view.countdown);
@@ -92,11 +81,10 @@ function frame(now) {
   } else if (view.state === 'racing' || view.state === 'finished') {
     // Fixed-step physics so handling is identical at any refresh rate.
     let steps = Math.max(1, Math.round(dt / (1 / 60)));
-    for (let i = 0; i < steps; i++) updateRace(race, dt / steps, playerInputs());
+    for (let i = 0; i < steps; i++) updateRace(race, dt / steps, playerInput());
     drainEvents();
     const player = race.karts[0];
-    const humansDone = race.karts.filter((k) => k.isPlayer).every((k) => k.finished);
-    if (humansDone && view.state === 'racing') {
+    if (player.finished && view.state === 'racing') {
       finishDelay += dt;
       if (finishDelay > 1.4) { view.state = 'finished'; audio.chime('finish'); }
     }
@@ -109,51 +97,6 @@ function frame(now) {
   drawScene(ctx, race, view);
 }
 
-// ---- Kart select: 8 balanced karts, canvas previews, stat bars ------------
-const STAT_LABELS = [['speed', 'SPD', '#ff8c66'], ['accel', 'ACC', '#ffd23f'], ['handling', 'HND', '#7be0c3'], ['drift', 'DRF', '#ff9ecb']];
-function buildKartSelect() {
-  const host = document.getElementById('kart-select');
-  host.innerHTML = '';
-  const picker = document.createElement('div');
-  picker.className = 'picker';
-  for (let i = 0; i < players; i++) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = players > 1 ? `P${i + 1} choose kart` : 'Choose your kart';
-    if (pickingFor === i) b.classList.add('active');
-    b.addEventListener('click', () => { pickingFor = i; buildKartSelect(); });
-    picker.appendChild(b);
-  }
-  host.appendChild(picker);
-  const cards = document.createElement('div');
-  cards.className = 'cards';
-  RACERS.forEach((racer, idx) => {
-    const card = document.createElement('div');
-    card.className = 'kart-card'
-      + (picks[0] === idx ? ' pick1' : '')
-      + (players > 1 && picks[1] === idx ? ' pick2' : '');
-    const badge = picks[0] === idx ? (players > 1 ? '★ P1' : '★ YOU')
-      : players > 1 && picks[1] === idx ? '★ P2' : '';
-    card.innerHTML = `<div class="badge" style="color:${picks[0] === idx ? '#ffd23f' : '#57c7ff'}">${badge}</div>`
-      + `<canvas width="144" height="104"></canvas>`
-      + `<div class="kname">${racer.kart}</div><div class="kdriver">${racer.name}</div>`
-      + STAT_LABELS.map(([key, label, col]) =>
-          `<div class="stat"><b>${label}</b><span class="bar"><i style="width:${racer.stats[key] * 12.5}%;background:${col}"></i></span>${racer.stats[key]}</div>`).join('');
-    drawKartPreview(card.querySelector('canvas').getContext('2d'), racer, 144, 104);
-    card.addEventListener('click', () => {
-      audio.ensure();
-      const other = 1 - pickingFor;
-      if (players > 1 && picks[other] === idx) picks[other] = picks[pickingFor]; // swap, never duplicate
-      picks[pickingFor] = idx;
-      if (players > 1 && pickingFor === 0) pickingFor = 1;
-      buildKartSelect();
-      newRace(11);
-    });
-    cards.appendChild(card);
-  });
-  host.appendChild(cards);
-}
-
 // ---- Menu wiring -----------------------------------------------------------
 function wireChoice(id, fn) {
   document.getElementById(id).addEventListener('click', (e) => {
@@ -162,19 +105,8 @@ function wireChoice(id, fn) {
     e.target.classList.add('selected');
   });
 }
-for (const key of Object.keys(TRACKS))
-  wireChoice(`track-${key}`, () => { trackKey = key; newRace(11); });
-document.getElementById('track-random').addEventListener('click', (e) => {
-  audio.ensure();
-  const keys2 = Object.keys(TRACKS);
-  trackKey = keys2[Math.floor(Math.random() * keys2.length)];
-  for (const b of e.target.parentElement.querySelectorAll('.choice')) b.classList.remove('selected');
-  document.getElementById(`track-${trackKey}`).classList.add('selected');
-  newRace(11);
-  showToast(`🎲 ${TRACKS[trackKey].label}`);
-});
-wireChoice('mode-1p', () => { players = 1; pickingFor = 0; buildKartSelect(); newRace(11); });
-wireChoice('mode-2p', () => { players = 2; pickingFor = 0; buildKartSelect(); newRace(11); });
+wireChoice('track-market', () => { trackKey = 'market'; newRace(11); });
+wireChoice('track-river', () => { trackKey = 'river'; newRace(11); });
 wireChoice('diff-cozy', () => { diffKey = 'cozy'; });
 wireChoice('diff-spicy', () => { diffKey = 'spicy'; });
 wireChoice('diff-fiery', () => { diffKey = 'fiery'; });
@@ -191,14 +123,11 @@ addEventListener('keydown', (e) => {
   audio.ensure();
   const player = race.karts[0];
   if (e.code === 'Space' && view.state === 'racing') useItem(race, player);
-  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && view.state === 'racing' && players > 1) useItem(race, race.karts[1]);
-  if (e.code === 'KeyR' && view.state === 'racing') { resetKartToTrack(race, player); showToast('P1 back on track!'); }
-  if (e.code === 'Slash' && view.state === 'racing' && players > 1) { resetKartToTrack(race, race.karts[1]); showToast('P2 back on track!'); }
+  if (e.code === 'KeyR' && (view.state === 'racing')) { resetKartToTrack(race, player); showToast('Back on track!'); }
   if (e.code === 'KeyM') showToast(audio.toggleMute() ? '🔇 Muted' : '🔊 Sound on');
   if (e.code === 'KeyP' && (view.state === 'racing' || view.state === 'paused'))
     view.state = view.state === 'paused' ? 'racing' : 'paused';
-  if (e.code === 'Enter' && (view.state === 'menu' || view.state === 'finished') && players === 1) startRace();
-  if (e.code === 'Space' && (view.state === 'menu' || view.state === 'finished')) startRace();
+  if (e.code === 'Enter' && (view.state === 'menu' || view.state === 'finished')) startRace();
   if (e.code === 'Escape' && view.state !== 'menu') {
     view.state = 'menu'; menu.classList.remove('hidden'); newRace(11);
   }
@@ -215,9 +144,6 @@ function place(kart, idx, lateral, speed, lap = 1, headingOffset = 0) {
   kart.idx = ((Math.round(idx) % TRACK_SAMPLES) + TRACK_SAMPLES) % TRACK_SAMPLES;
   kart.prog = (lap - 1) * TRACK_SAMPLES + idx;
   kart.lap = lap;
-  const frac = ((idx % TRACK_SAMPLES) + TRACK_SAMPLES) % TRACK_SAMPLES / TRACK_SAMPLES;
-  kart.cpIndex = [0.18, 0.42, 0.66, 0.90].filter((f) => frac > f).length;
-  kart.missedCp = false; kart.markerBig = 0;
 }
 function stageShot(name) {
   menu.classList.add('hidden');
@@ -225,7 +151,7 @@ function stageShot(name) {
   race.time = 21.4;
   if (name === 'grid') {
     view.state = 'countdown'; view.countdown = 2.4; race.time = 0;
-    k[0].item = null; k[0].markerBig = 1;
+    k[0].item = null;
   } else if (name === 'race') {
     view.state = 'racing';
     const base = 0.145 * N;
@@ -244,7 +170,6 @@ function stageShot(name) {
     showBanner('LAP 2 / 5'); showToast('🔥 MAX drift boost!');
   } else if (name === 'item') {
     view.state = 'racing'; race.time = 34.9;
-    if (race.players > 1) { k[1].item = 'firecracker'; k[1].itemPopT = 1.2; k[1].lastItem = 'firecracker'; }
     const base = 0.678 * N;
     place(k[3], base + 44, -30, 430, 3);
     place(k[1], base + 24, 34, 96, 3, 1.9);         // Momo spinning from the hit
@@ -255,7 +180,7 @@ function stageShot(name) {
     place(k[6], base - 94, -30, 398, 3);
     place(k[7], base - 116, 44, 390, 3);
     k[1].spinT = 0.85;
-    k[0].shieldT = 6.5; k[0].item = 'chili'; k[0].itemPopT = 1.25; k[0].lastItem = 'chili'; k[0].bestLap = 11.2;
+    k[0].shieldT = 6.5; k[0].item = 'slick'; k[0].bestLap = 11.2;
     const fx = Math.cos(k[0].heading), fy = Math.sin(k[0].heading);
     race.projectiles.push({ x: k[0].x + fx * 118, y: k[0].y + fy * 118, heading: k[0].heading, speed: 660, owner: 0, life: 2 });
     race.slicks.push({ x: k[0].x - fx * 86, y: k[0].y - fy * 86, owner: 2, age: 2 });
@@ -285,91 +210,28 @@ function stageShot(name) {
 function runAutotest() {
   const checks = [];
   const assert = (name, ok) => checks.push(`${ok ? 'PASS' : 'FAIL'} ${name}`);
-  // Every track loads and a full autopilot race finishes on it.
-  for (const key of Object.keys(TRACKS)) {
-    const r = createRace(buildTrack(TRACKS[key]), DIFFICULTY.spicy, 11, 1);
-    let steps = 0, pickups = 0, cps = 0;
-    while (!r.karts[0].finished && steps < 60 * 240) {
-      updateRace(r, 1 / 60, null, true);
-      for (const e of r.events) {
-        if (e.type === 'pickup') pickups++;
-        if (e.type === 'checkpoint') cps++;
-      }
-      r.events.length = 0; steps++;
+  let steps = 0, sawPickup = false, sawLap = false;
+  race.karts[0].item = 'chili';
+  assert('item use boosts', useItem(race, race.karts[0]) && race.karts[0].boostT > 0);
+  race.karts[1].item = 'firecracker';
+  useItem(race, race.karts[1]);
+  assert('firecracker launches', race.projectiles.length > 0);
+  while (!race.karts[0].finished && steps < 60 * 300) {
+    updateRace(race, 1 / 60, null, true);
+    for (const e of race.events) {
+      if (e.type === 'pickup') sawPickup = true;
+      if (e.type === 'lap') sawLap = true;
     }
-    assert(`${key} race finishes`, r.karts[0].finished && r.karts[0].lap === LAPS);
-    assert(`${key} checkpoints banked`, cps >= 20);
-    assert(`${key} pickups`, pickups > 0);
-    if (key === trackKey) { race = r; }
+    race.events.length = 0;
+    steps++;
   }
   const p = race.karts[0];
+  assert('player finishes all laps', p.finished && p.lap === LAPS);
+  assert('race time sane', p.finishTime > 35 && p.finishTime < 300);
+  assert('item boxes picked up', sawPickup);
+  assert('lap events fired', sawLap);
   assert('places assigned 1-8', new Set(race.karts.map((k) => k.place)).size === 8);
   assert('best lap recorded', isFinite(p.bestLap));
-  // Drift: holding Shift+steer 4 s must not spin the kart in place.
-  {
-    const r = createRace(buildTrack(TRACKS.market), DIFFICULTY.spicy, 3, 1);
-    const k = r.karts[0], pt = pointAt(r.track, 100, 0);
-    k.x = pt.x; k.y = pt.y; k.heading = pt.angle; k.idx = 100;
-    k.vx = Math.cos(pt.angle) * 420; k.vy = Math.sin(pt.angle) * 420;
-    let maxSlip = 0;
-    for (let i = 0; i < 240; i++) {
-      updateRace(r, 1 / 60, [{ throttle: 1, steer: 1, drift: true }]);
-      const slip = Math.abs(Math.atan2(Math.sin(k.heading - Math.atan2(k.vy, k.vx)), Math.cos(k.heading - Math.atan2(k.vy, k.vx))));
-      maxSlip = Math.max(maxSlip, slip);
-    }
-    assert('drift slip capped', maxSlip < 1.0);
-    assert('drift keeps speed', Math.hypot(k.vx, k.vy) > 180);
-  }
-  // Checkpoint skip: teleport past gate 1 -> missed, progress frozen at gate.
-  {
-    const r = createRace(buildTrack(TRACKS.market), DIFFICULTY.spicy, 3, 1);
-    const k = r.karts[0], pt = pointAt(r.track, 0.30 * TRACK_SAMPLES, 0);
-    k.x = pt.x; k.y = pt.y; k.heading = pt.angle; k.idx = Math.round(0.30 * TRACK_SAMPLES);
-    k.vx = Math.cos(pt.angle) * 300; k.vy = Math.sin(pt.angle) * 300;
-    let missed = false;
-    for (let i = 0; i < 120; i++) {
-      updateRace(r, 1 / 60, [{ throttle: 1, steer: 0, drift: false }]);
-      for (const e of r.events) if (e.type === 'missed') missed = true;
-      r.events.length = 0;
-    }
-    assert('missed checkpoint flagged', missed && k.missedCp && k.cpIndex === 0);
-    assert('cut gains no progress', k.prog <= 0.18 * TRACK_SAMPLES + 1);
-  }
-  // Wrong way 3 s -> reset + penalty.
-  {
-    const r = createRace(buildTrack(TRACKS.market), DIFFICULTY.spicy, 3, 1);
-    const k = r.karts[0], pt = pointAt(r.track, 100, 0);
-    k.x = pt.x; k.y = pt.y; k.heading = pt.angle + Math.PI; k.idx = 100;
-    k.vx = Math.cos(k.heading) * 300; k.vy = Math.sin(k.heading) * 300;
-    let pen = false;
-    for (let i = 0; i < 60 * 6 && !pen; i++) {
-      updateRace(r, 1 / 60, [{ throttle: 1, steer: 0, drift: false }]);
-      for (const e of r.events) if (e.type === 'penalty') pen = true;
-      r.events.length = 0;
-    }
-    assert('wrong-way penalty', pen && k.penaltyT > 0);
-  }
-  // 2P split-screen race runs with two human inputs.
-  {
-    const r = createRace(buildTrack(TRACKS.harbor), DIFFICULTY.spicy, 5, 2);
-    for (let i = 0; i < 900; i++)
-      updateRace(r, 1 / 60, [{ throttle: 1, steer: 0, drift: false }, { throttle: 1, steer: 0, drift: false }]);
-    assert('2P both humans racing', r.karts[0].isPlayer && r.karts[1].isPlayer && r.karts[0].prog > 50 && r.karts[1].prog > 50);
-  }
-  // Kart select: balanced stats, picks respected, no duplicates.
-  assert('all karts total 20 stat points',
-    RACERS.every((r) => Object.values(r.stats).reduce((a, b) => a + b, 0) === 20));
-  assert('baseline kart multipliers are 1.0',
-    Object.values(statMul(RACERS[0].stats)).every((v) => Math.abs(v - 1) < 1e-9));
-  {
-    const r = createRace(buildTrack(TRACKS.market), DIFFICULTY.spicy, 5, 2, [3, 5]);
-    const idxs = r.karts.map((k) => k.racerIdx);
-    assert('2P picks respected', r.karts[0].racerIdx === 3 && r.karts[1].racerIdx === 5);
-    assert('no duplicate karts', new Set(idxs).size === 8);
-    assert('fast kart top-speed edge, slow kart accel edge',
-      statMul(RACERS[1].stats).speed > 1 && statMul(RACERS[2].stats).accel > 1);
-  }
-  assert('kart select cards rendered', document.querySelectorAll('.kart-card').length === 8);
   const pass = checks.every((c) => c.startsWith('PASS'));
   document.title = `AUTOTEST ${pass ? 'PASS' : 'FAIL'} place=${p.place} time=${p.finishTime.toFixed(1)}`;
   document.getElementById('toast').textContent =
@@ -378,7 +240,6 @@ function runAutotest() {
   view.state = 'finished';
 }
 
-buildKartSelect();
 newRace(Number(params.get('seed')) || 11);
 if (shot) stageShot(shot);
 if (params.get('autotest')) { menu.classList.add('hidden'); runAutotest(); }
