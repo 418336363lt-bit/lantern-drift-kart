@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Drift — Night Market Kart Racing</title>
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="game" width="1280" height="720" aria-label="Lantern Drift kart racing game"></canvas>
+  <section id="menu" aria-label="Race menu">
+    <div class="panel">
+      <p class="eyebrow">QINLING NIGHT MARKET GRAND PRIX</p>
+      <h1>Lantern Drift</h1>
+      <p class="tag">Eight karts, five laps, chase-cam racing through four lantern-lit tracks.<br>
+      Drift to charge a boost, hit every checkpoint, grab a glowing item box, cross first.</p>
+      <div class="choices" role="group" aria-label="Players">
+        <button id="mode-1p" class="choice selected" type="button">👤 1 Player</button>
+        <button id="mode-2p" class="choice" type="button">👥 2P Split-Screen</button>
+      </div>
+      <div class="choices" role="group" aria-label="Track">
+        <button id="track-market" class="choice selected" type="button">🏮 Lantern Market</button>
+        <button id="track-river" class="choice" type="button">🌊 Riverbend Pines</button>
+        <button id="track-snow" class="choice" type="button">❄️ Snowpeak Pass</button>
+        <button id="track-harbor" class="choice" type="button">⚓ Harbor Lights</button>
+        <button id="track-random" class="choice" type="button">🎲 Random</button>
+      </div>
+      <div id="kart-select" aria-label="Choose your kart"></div>
+      <div class="choices" role="group" aria-label="Difficulty">
+        <button id="diff-cozy" class="choice" type="button">Cozy</button>
+        <button id="diff-spicy" class="choice selected" type="button">Spicy</button>
+        <button id="diff-fiery" class="choice" type="button">Fiery</button>
+      </div>
+      <button id="start" type="button">Start race</button>
+      <p class="keys"><b>P1</b> WASD drive · <b>L-Shift</b> drift · <b>Space</b> item · <b>R</b> reset<br>
+      <b>P2</b> Arrows drive · <b>R-Shift</b> drift · <b>Enter</b> item · <b>/</b> reset &nbsp;·&nbsp; <b>P</b> pause · <b>M</b> mute</p>
+      <p class="items">🌶 Chili boost &nbsp;·&nbsp; 🧨 Firecracker &nbsp;·&nbsp; 🛡 Lantern shield &nbsp;·&nbsp; 🫧 Bubble slick</p>
+    </div>
+  </section>
+  <div id="toast" aria-live="polite"></div>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
